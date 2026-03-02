@@ -22,7 +22,8 @@ box::use(
   countrycode,
   AzureStor,
   glue,
-  scales
+  scales,
+  httr2,
 )
 box::use(src/location_codes)
 
@@ -37,7 +38,7 @@ df_prepped <- data_cleaning(df_raw)
 df_1_all <- df_prepped |>
   dplyr$group_by(iso3) |>
   dplyr$mutate(
-    weekly_increase = dplyr$if_else(prev_date_diff <= 28,
+    weekly_increase = dplyr$if_else(prev_date_diff <= 180,
                                     cholera_cases - dplyr$lag(cholera_cases, 1),
                                     NA_real_),
     p95 = quantile(weekly_increase[weekly_increase > 0], probs = 0.95, na.rm = TRUE),
@@ -59,7 +60,7 @@ df_1 <- df_1_all |>
 df_3_all <- df_prepped |>
   dplyr$group_by(iso3) |>
   dplyr$mutate(
-    weekly_increase = dplyr$if_else(prev_date_diff <= 28, cholera_cases - dplyr$lag(cholera_cases, 1), 0),
+    weekly_increase = dplyr$if_else(prev_date_diff <= 180, cholera_cases - dplyr$lag(cholera_cases, 1), 0),
     alert_initial = purrr$map_lgl(date, ~{
       window_start <- .x - months(12)
       window_vals <- weekly_increase[date > window_start & date <= .x]

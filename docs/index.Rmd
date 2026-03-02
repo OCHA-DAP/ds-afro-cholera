@@ -1,22 +1,24 @@
 ---
 title: "Cholera Trigger Analysis"
 author: "Pauline N."
-date: "`r Sys.Date()`"
+date: "`r format(Sys.Date(), '%Y-%m-%d')`"
 output:
-  html_notebook:
-    toc: true
-    toc_float: true
-    code_folding: show
-    number_sections: false
-    theme: cosmo
   html_document:
     toc: true
+    toc_depth: 3
+    toc_float: 
+      collapsed: true
+      smooth_scroll: true
+    theme: lumen
     df_print: paged
+    self_contained: false
+    lib_dir: site_libs
+   
 ---
 
-## Introduction
+# Introduction
 
-This document contains analysis used to create an alert system using the WHO bulletins for cholera. It is done by country and checks for common indicators of an uptick in cases.
+This document develops a country-level cholera alert system using WHO bulletin data, focusing on detecting significant increases in reported cases. The primary focus of this documentation is on Cameroon (CMR), Democratic Republic of the Congo (COD), Ethiopia (ETH), Mozambique (MOZ), Nigeria (NGA), and South Sudan (SSD), which are used for detailed visualization and comparison throughout the analysis.
 
 
 ```{r setup, include=FALSE}
@@ -40,15 +42,15 @@ box::use(
   gghdx,
   gt
 )
-box::use(src/location_codes)
+box::use(../src/location_codes)
 gghdx$gghdx()
-iso3_to_plot <- c("CMR", "COD", "ETH", "MOZ", "NGA", "SSD") #iso3_levels
+iso3_to_plot <- c("CMR", "COD", "ETH", "MOZ", "NGA", "SSD")
 
 ```
 
-### Load Data
+## Load Data
 
-There are 3 columns with start of reporting period. It seems these columns are reporting on the same value and if one has a value, the rest are NA.
+The dataset contains three separate columns for the start of the reporting period. These appear to represent the same date field recorded in different formats or versions. In most cases, only one of the three columns contains a value for a given record, while the others are NA. This suggests they are alternative fields rather than distinct variables, and they need to be consolidated into a single start date.
 
 ```{r load-data, echo=FALSE}
 df_raw_link <- "https://raw.githubusercontent.com/CBPFGMS/pfbi-data/refs/heads/main/final_data_for_powerbi_with_kpi.csv"
@@ -63,7 +65,9 @@ df_raw |>
 
 ```
 
-### Clean and Prepare Data
+## Clean and Prepare Data
+
+This step prepares the raw WHO bulletin data for analysis. It standardizes column names, keeps only confirmed cholera records, and selects the key variables (country, dates, cases, deaths, and CFR). The multiple start-date fields are consolidated into a single date, and the data are aggregated to one row per country per week. The time series is then ordered chronologically and missing case values are interpolated to create a continuous dataset for alert calculations.
 
 ```{r clean-data, echo=FALSE}
 df_clean <- df_raw |>
@@ -141,8 +145,7 @@ df_clean |>
   gt$gt()
 ```
 
-First, checking if values tend to be increasing (cumulative) for each country
-Most of the values are greater than or equal to the one prior to it. (lowest being close to 90%), giving a strong indication of cumulative number of cases.
+First, we check whether reported case counts generally increase over time within each country. Since most values are greater than or equal to the previous week (with the lowest proportion close to 90%), this strongly suggests the series represents cumulative case counts rather than weekly incident cases.
 
 ```{r increase-check, echo=FALSE}
 df_rising_check <- df_clean |>
@@ -158,14 +161,14 @@ df_rising_check |>
 ```
 
 
-### Additional Data Cleaning
+## Additional Data Cleaning
 
- - These weekdays for the date change
- - these dates change depending on the year and weeks can change even within the year
- - they tend to be between Mon-Wed
- - tried to fill in values and seems there is an issue with the definition of weeks
- - Also to replace values of 1 and correcting those with decimals especially those around other larger values
- - Fill in the missing weeks
+ - The weekday associated with the reporting date varies across records.
+ - Week definitions are not fully consistent across years and may shift within a year.
+ - Most reporting dates fall between Monday and Wednesday.
+ - Attempts to fill missing values revealed inconsistencies in how weeks are defined.
+ - Very small values (e.g., 1) and decimal values—particularly those surrounded by much larger numbers—are reviewed and corrected where appropriate.
+ - Missing weeks are filled to maintain a continuous time series.
 
 ```{r additional-clean, echo=FALSE}
 decimal_values <- df_clean |>
@@ -270,8 +273,12 @@ df_prepped |>
   gt$gt()
 ```
 
-### Weekly Check
-Quick check on how many weeks per country and year in dataset
+## Weekly Check
+
+This step checks how complete the weekly data are for each country.
+
+First, the year is extracted from the reporting date. The data are then grouped by country and year to count how many reporting weeks are available in each year. Finally, for each country, the minimum, maximum, and average number of reporting weeks per year are calculated.
+
 ```{r weeks-per-country, echo=FALSE}
 df_weeks_per_country <- df_prepped |>
   dplyr$mutate(year = lubridate$year(date)) |>
@@ -285,7 +292,7 @@ df_weeks_per_country |>
   gt$gt()
 ```
 
-Check for countries where dates are less than 7 days apart
+This check looks for reporting entries that occur unusually close together. It flags rows where the gap between a country’s current reporting date and the previous one is less than 7 days, then counts how often this happens per country.
 
 ```{r check-date-diffs, echo=FALSE}
 df_prepped |>
@@ -296,23 +303,36 @@ df_prepped |>
   gt$gt()
 ```
 
-### Global Cholera Trigger Options:
+# Global Cholera Trigger Options:
 
-1. Use the DRC trigger:
-   - Level 3 alert sustained for 3 weeks
-   - Level 3 defined as either:
-       a) 4x increase compared to baseline, or
-       b) Value above the 99th percentile
+Several alert strategies are evaluated to determine which approach most effectively identifies meaningful surges in cholera cases.
 
-2. Use the old cumulative methodology (as included by Seth in the Signals system)
+1. DRC Trigger Approach
 
-3. Use the Signals methodology:
-   - Alert when current value is higher than any point in the past 12 months
-4. Use a 3-year rolling average of weekly increases
+   A high-level alert is issued if elevated transmission is sustained for three consecutive weeks.
+  Level 3 is defined as either:
 
-Exploration of using the CFR or the Number of Deaths as well.
+   - A fourfold increase compared to a baseline level, or
 
-CERF Allocation Years
+   - A value exceeding the 99th percentile of historical observations.
+
+2. Legacy Cumulative Methodology (Signals System)
+  
+   This approach uses cumulative case counts and predefined thresholds, consistent with the earlier Signals methodology.
+
+3. Signals “Highest Value” Methodology
+  
+   An alert is triggered when the current weekly value exceeds any value observed in the previous 12 months, identifying new local peaks.
+
+4. Three-Year Rolling Average Method
+  
+   Weekly increases are compared to a rolling three-year historical average to detect deviations from longer-term trends.
+
+In addition to case-based triggers, the potential inclusion of case fatality rate (CFR) and reported deaths is explored to assess whether severity indicators improve alert performance.
+
+## CERF Allocation Years
+
+This section identifies the years in which each country received a CERF allocation related to cholera. These years are later used as reference points to assess how well the different alert methods align with funding decisions.
 
 ```{r find-nearest-country, echo=FALSE}
 find_nearest_country <- function(event_df, allocation_df) {
@@ -345,8 +365,10 @@ allocation_years |>
   gt$gt()
 ```
 
-## Methodology 1
-Assumption: Values stay the same across weeks without data until reported otherwise and also making the data noncumulative.
+## Methodology 1: Percentile-Based Weekly Increase (Non-Cumulative Adjustment)
+
+This approach assumes that reported values remain constant in weeks without new data until updated. The cumulative case series is converted into weekly increases, and alerts are triggered when increases exceed high historical percentiles (e.g., 95th, 97.5th, or 99th).
+
 ```{r plot-alerts-by-year-and-level, echo=FALSE, fig.width=10, fig.height=6}
 df_1_all <- df_prepped |>
   dplyr$group_by(iso3) |>
@@ -386,7 +408,7 @@ ggplot2$ggplot(alerts_by_year_and_level, ggplot2$aes(x = year, y = iso3, fill = 
     color = "darkgreen",
     linewidth = 0.55
   ) +
-  ggplot2$geom_text(ggplot2$aes(label = num_alerts), color = "black", size = 3) +
+  ggplot2$geom_text(ggplot2$aes(label = num_alerts), color = "black", size = 7) +
   ggplot2$labs(
     title = "Number of Alerts by Country, Year, and Alert Level",
     x = "Year",
@@ -399,12 +421,25 @@ ggplot2$ggplot(alerts_by_year_and_level, ggplot2$aes(x = year, y = iso3, fill = 
                                breaks = function(x) x[x %% 1 == 0],
                                labels = function(x) x[x %% 1 == 0]) +  # Adjust labels
   ggplot2$scale_y_discrete(limits = rev(levels(factor(alerts_by_year_and_level$iso3)))) +
-  ggplot2$scale_x_continuous(breaks = unique(alerts_by_year_and_level$year))
+  ggplot2$scale_x_continuous(breaks = unique(alerts_by_year_and_level$year)) +
+  ggplot2$theme(
+    plot.title   = ggplot2$element_text(size = 36, face = "bold"),
+    axis.title   = ggplot2$element_text(size = 28),
+    axis.text    = ggplot2$element_text(size = 26),
+    legend.title = ggplot2$element_text(size = 28),
+    legend.text  = ggplot2$element_text(size = 26),
+    strip.text   = ggplot2$element_text(size = 30),
+    plot.caption = ggplot2$element_text(size = 22, face = "italic", hjust = 1)) +
+  gghdx$gghdx()
 
 ```
 
-#### Comparison with CERF allocations
-which alert level correlates with a CERF allocation (within 30 days before an alert or 90 days after)
+### Comparison with CERF allocations
+
+This section checks how well Method 1 alerts align with CERF cholera allocations. For each alert, the nearest CERF allocation date in the same country is identified and the time difference (in days) is calculated. Alerts are then counted as “aligned” if a CERF allocation occurs within a window of 30 days before to 90 days after the alert, focusing only on larger signals (≥ 1,000 new cases) and excluding non-alert weeks. The summary shows, by alert level (p95/p97.5/p99), the number of alerts and the proportion that fall within the CERF window.
+
+In this case, the resulting dataset is empty, indicating that no alerts met both the case threshold and the defined CERF timing window.
+
 ```{r compare-with-cerf, echo=FALSE}
 df_1_cerf <- find_nearest_country(event_df = df_1, allocation_df = cerf_cholera)
 df_summary <- df_1_cerf |>
@@ -426,8 +461,10 @@ df_summary |>
   gt$gt()
 ```
 
-## Methodology 2
-This method should use cumulative values.
+## Methodology 2: Cumulative Threshold-Based Trigger
+
+This approach uses cumulative case counts rather than percentiles. Weekly increases are derived from the cumulative series, and alerts are triggered when predefined absolute thresholds are crossed. Specifically, a Level 1 alert is issued when weekly increases exceed 1,000 cases, and a Level 2 alert is issued when increases exceed 5,000 cases. Alerts are only counted when a threshold is newly crossed, preventing repeated signals at the same level during sustained high transmission.
+
 ```{r methodology-2, echo=FALSE}
 df_2_all <- df_prepped |>
   dplyr$arrange(iso3, date) |>
@@ -460,7 +497,7 @@ ggplot2$ggplot(alerts_by_year, ggplot2$aes(x = year, y = iso3, fill = num_alerts
     color = "darkgreen",
     linewidth = 0.55
   ) +
-  ggplot2$geom_text(ggplot2$aes(label = num_alerts), color = "black", size = 3) +
+  ggplot2$geom_text(ggplot2$aes(label = num_alerts), color = "black", size = 7) +
   ggplot2$labs(
     title = "Number of Alerts by Country, Year, and Alert Level",
     x = "Year",
@@ -473,10 +510,23 @@ ggplot2$ggplot(alerts_by_year, ggplot2$aes(x = year, y = iso3, fill = num_alerts
                               breaks = function(x) x[x %% 1 == 0],
                               labels = function(x) x[x %% 1 == 0]) +
   ggplot2$scale_y_discrete(limits = rev(levels(factor(alerts_by_year$iso3)))) +
-  ggplot2$scale_x_continuous(breaks = unique(alerts_by_year$year))
+  ggplot2$scale_x_continuous(breaks = unique(alerts_by_year$year)) +
+  ggplot2$theme(
+    plot.title   = ggplot2$element_text(size = 36, face = "bold"),
+    axis.title   = ggplot2$element_text(size = 28),
+    axis.text    = ggplot2$element_text(size = 26),
+    legend.title = ggplot2$element_text(size = 28),
+    legend.text  = ggplot2$element_text(size = 26),
+    strip.text   = ggplot2$element_text(size = 30),
+    plot.caption = ggplot2$element_text(size = 22, face = "italic", hjust = 1)) +
+  gghdx$gghdx()
+
 ```
 
-Comparison with CERF allocations
+### Comparison with CERF allocations
+
+This section evaluates how well Method 2 alerts align with CERF cholera allocations. For each alert, the nearest CERF allocation date in the same country is identified and the time difference (in days) is calculated. Alerts are then counted as “aligned” if a CERF allocation occurs within a window of 60 days before to 90 days after the alert, focusing on signals that meet or exceed the Level 1 threshold (≥ 1,000 new cases). The summary shows, by alert level (Level 1/Level 2), the number of alerts and the proportion that fall within the CERF window. In this case, 133 alerts were generated under Method 2, but none occurred within the defined timing window.
+
 ```{r compare-with-cerf-methodology-2, echo=FALSE}
 df_2a_cerf <- find_nearest_country(event_df = df_2_a, allocation_df = cerf_cholera)
 df_2a_cerf |>
@@ -489,8 +539,10 @@ df_2a_cerf |>
   gt$gt()
 ```
 
-## Methodology 3
-Remove zeros from weekly increases and adding check for no signals for the next 3 months
+## Methodology 3: Peak-in-12-Months with Alert Spacing
+
+This approach removes zero weekly increases to focus only on meaningful changes in cases. An alert is triggered when the current weekly increase is the highest observed in the previous 12 months and exceeds the minimum case threshold. To avoid repeated signals during the same outbreak, a spacing rule is applied so that no new alert can be issued within the following three months.
+
 ```{r methodology-3, echo=FALSE}
 df_3_all <- df_prepped |>
   dplyr$group_by(iso3) |>
@@ -544,7 +596,7 @@ ggplot2$ggplot(df_3_aggregated, ggplot2$aes(x = year, y = iso3, fill = num_alert
     color = "darkgreen",
     linewidth = 0.55
   ) +
-  ggplot2$geom_text(ggplot2$aes(label = num_alerts), color = "black", size = 3) +
+  ggplot2$geom_text(ggplot2$aes(label = num_alerts), color = "black", size = 7) +
   ggplot2$labs(
     title = "Number of Alerts by Country and Year",
     x = "Year",
@@ -556,11 +608,22 @@ ggplot2$ggplot(df_3_aggregated, ggplot2$aes(x = year, y = iso3, fill = num_alert
                               breaks = function(x) x[x %% 1 == 0],
                               labels = function(x) x[x %% 1 == 0]) +
   ggplot2$scale_y_discrete(limits = rev(levels(factor(df_3_aggregated$iso3)))) +
-  ggplot2$scale_x_continuous(breaks = unique(df_3_aggregated$year))
+  ggplot2$scale_x_continuous(breaks = unique(df_3_aggregated$year)) +
+  ggplot2$theme(
+    plot.title   = ggplot2$element_text(size = 36, face = "bold"),
+    axis.title   = ggplot2$element_text(size = 28),
+    axis.text    = ggplot2$element_text(size = 26),
+    legend.title = ggplot2$element_text(size = 28),
+    legend.text  = ggplot2$element_text(size = 26),
+    strip.text   = ggplot2$element_text(size = 30),
+    plot.caption = ggplot2$element_text(size = 22, face = "italic", hjust = 1)) +
+  gghdx$gghdx()
+
 ```
 
-## Methodology 4
-Create a 3-year rolling average of weekly caseload with a minimum of 500 new cases. 
+## Methodology 4: Three-Year Rolling Average Baseline
+
+This approach compares current weekly increases to a rolling three-year historical average. An alert is triggered when the weekly increase exceeds this long-term baseline and meets a minimum threshold of 500 new cases.
 
 ```{r rolling-average, echo=FALSE, warning=FALSE}
  df_4 <- df_prepped |>
@@ -632,7 +695,7 @@ ggplot2$ggplot(df_4_aggregated, ggplot2$aes(x = year, y = iso3, fill = num_alert
     color = "darkgreen",
     linewidth = 0.55
   ) +
-  ggplot2$geom_text(ggplot2$aes(label = num_alerts), color = "black", size = 3) +
+  ggplot2$geom_text(ggplot2$aes(label = num_alerts), color = "black", size = 7) +
   ggplot2$labs(
     title = "Number of Alerts by Country and Year",
     x = "Year",
@@ -644,20 +707,35 @@ ggplot2$ggplot(df_4_aggregated, ggplot2$aes(x = year, y = iso3, fill = num_alert
                               breaks = function(x) x[x %% 1 == 0],
                               labels = function(x) x[x %% 1 == 0]) +
   ggplot2$scale_y_discrete(limits = rev(levels(factor(df_4_aggregated$iso3)))) +
-  ggplot2$scale_x_continuous(breaks = unique(df_4_aggregated$year))
+  ggplot2$scale_x_continuous(breaks = unique(df_4_aggregated$year)) +
+  ggplot2$theme(
+    plot.title   = ggplot2$element_text(size = 36, face = "bold"),
+    axis.title   = ggplot2$element_text(size = 28),
+    axis.text    = ggplot2$element_text(size = 26),
+    legend.title = ggplot2$element_text(size = 28),
+    legend.text  = ggplot2$element_text(size = 26),
+    strip.text   = ggplot2$element_text(size = 30),
+    plot.caption = ggplot2$element_text(size = 22, face = "italic", hjust = 1)) +
+  gghdx$gghdx()
 ```
-### Timelines for Method 4.
-Challenges with the Rolling Average Method (3-year baseline)
 
- 1. Data Gaps and Inconsistencies
-  - Many countries lack continuous weekly data over 3 years.
-  - Missing weeks break the continuity, making the rolling mean less reliable.
- 2. Short Time Series
-  - For countries with only 1–2 years of data, the method results in a simple mean value.
- 3. Small spikes in cases can exceed the rolling mean, generating alerts even when there is no meaningful outbreak.
- 4. Multiple Alerts for the Same Event
+### Timelines for Method 4.
+
+#### Challenges of the Three-Year Rolling Average Approach
+
+1. Data Gaps and Inconsistencies
+   - Many countries do not have continuous weekly data spanning three years.
+   - Missing weeks reduce the reliability of the rolling baseline.
+2. Short Time Series
+   - For countries with only 1–2 years of data, the rolling baseline effectively becomes a simple average, limiting its usefulness.
+3. Sensitivity to Small Spikes
+   - Modest increases can exceed the rolling mean and trigger alerts, even when there is no substantial outbreak.
+4. Repeated Alerts During the Same Event
+   - Sustained high transmission may generate multiple alerts for a single outbreak episode.
  
 #### Timeline using the weekly increase in cases
+
+This timeline presents the weekly increase in reported cholera cases for each selected country. The grey line represents the observed weekly change in cases, while the green curve shows the three-year rolling average baseline used for comparison. Alerts are indicated by orange markers when weekly increases exceed both the rolling baseline and the minimum threshold of 500 cases. Vertical green lines denote CERF allocation dates.
 
 ```{r rolling-average-tl, echo=FALSE, warning=FALSE}
 purrr$walk(iso3_to_plot, ~ {
@@ -674,7 +752,7 @@ purrr$walk(iso3_to_plot, ~ {
       ggplot2$geom_hline(yintercept = 500, color = "darkblue", linetype = "dashed", show.legend = FALSE) +
       ggplot2$annotate("text", x = as.Date("2025-08-01"), y = 500, label = "500",
                        color = "darkblue", hjust = 0, vjust = -0.5) +
-      ggplot2$scale_x_date(date_breaks = "6 months", date_labels = "%b %Y") +
+      ggplot2$scale_x_date(date_breaks = "6 months", date_labels = "%b '%y") +
       ggplot2$labs(
         title = paste("Weekly Cholera Case Increase –", .x),
         x = "Date",
@@ -685,20 +763,23 @@ purrr$walk(iso3_to_plot, ~ {
         ● Dashed line: 500 cases threshold
         ● Green curve: 3-year rolling average OR average of available years"
       ) +
-      gghdx$gghdx() +
       ggplot2$theme(
-        plot.title = ggplot2$element_text(face = "bold", size = 14),
-        axis.title = ggplot2$element_text(size = 11),
-        axis.text = ggplot2$element_text(size = 10),
-        plot.caption = ggplot2$element_text(size = 9, hjust = 0),
-        panel.grid.minor = ggplot2$element_blank()
-      )
+        plot.title   = ggplot2$element_text(size = 30, face = "bold"),
+        axis.title   = ggplot2$element_text(size = 20),
+        axis.text    = ggplot2$element_text(size = 20),
+        legend.title = ggplot2$element_text(size = 20),
+        legend.text  = ggplot2$element_text(size = 18),
+        strip.text   = ggplot2$element_text(size = 30),
+        plot.caption = ggplot2$element_text(size = 16, face = "italic", hjust = 1)) +
+      gghdx$gghdx()
   })
 })
 
 ```
 
 #### Timeline using the cumulative cases
+
+This timeline presents cumulative reported cholera cases over time for each selected country. The grey line represents the cumulative case trajectory, while the green curve shows the three-year rolling average baseline (or the average of available years where three years of data are not available). Orange markers indicate weeks where cumulative cases exceed both the rolling baseline and the minimum threshold of 500 cases. Vertical green lines denote CERF allocation dates.
 
 ```{r rolling-average-tl-cases, echo=FALSE, warning=FALSE}
 df_4 <- df_prepped |>
@@ -742,7 +823,7 @@ purrr$walk(iso3_to_plot, ~ {
       ggplot2$geom_hline(yintercept = 500, color = "darkblue", linetype = "dashed", show.legend = FALSE) +
       ggplot2$annotate("text", x = as.Date("2025-08-01"), y = 500, label = "500",
                        color = "darkblue", hjust = 0, vjust = -0.5) +
-      ggplot2$scale_x_date(date_breaks = "6 months", date_labels = "%b %Y") +
+      ggplot2$scale_x_date(date_breaks = "6 months", date_labels = "%b '%y") +
       ggplot2$labs(
         title = paste("Cholera Cases –", .x),
         x = "Date",
@@ -753,14 +834,15 @@ purrr$walk(iso3_to_plot, ~ {
         ● Dashed line: 500 cases threshold
         ● Green curve: 3-year rolling average OR average of available years"
       ) +
-      gghdx$gghdx() +
       ggplot2$theme(
-        plot.title = ggplot2$element_text(face = "bold", size = 14),
-        axis.title = ggplot2$element_text(size = 11),
-        axis.text = ggplot2$element_text(size = 10),
-        plot.caption = ggplot2$element_text(size = 9, hjust = 0),
-        panel.grid.minor = ggplot2$element_blank()
-      )
+        plot.title   = ggplot2$element_text(size = 30, face = "bold"),
+        axis.title   = ggplot2$element_text(size = 20),
+        axis.text    = ggplot2$element_text(size = 20),
+        legend.title = ggplot2$element_text(size = 20),
+        legend.text  = ggplot2$element_text(size = 18),
+        strip.text   = ggplot2$element_text(size = 30),
+        plot.caption = ggplot2$element_text(size = 16, face = "italic", hjust = 1)) +
+      gghdx$gghdx()
   })
 })
 
@@ -789,44 +871,16 @@ cerf_cholera <- cerf_cholera |>
 
 ```
 
-```{r time-series-alerts, echo=FALSE, eval=FALSE}
-purrr$walk(iso3_levels, ~ {
-  print({
-    ggplot2$ggplot(combined_df[combined_df$iso3 == .x, ], ggplot2$aes(x = date, y = weekly_increase)) +
-      ggplot2$geom_line() +
-      ggplot2$geom_point(data = subset(combined_df, iso3 == .x & alert_level == "p99"),
-                         ggplot2$aes(x = date, y = weekly_increase),
-                         color = "red", size = 2) +
-      ggplot2$geom_point(data = subset(combined_df, iso3 == .x & level == "Level 2"),
-                         ggplot2$aes(x = date, y = weekly_increase),
-                         color = "orange", size = 2) +
-      ggplot2$geom_point(data = subset(combined_df, iso3 == .x & alert == TRUE),
-                         ggplot2$aes(x = date, y = weekly_increase),
-                         color = "#0F52BA", size = 2) +
-      ggplot2$geom_hline(ggplot2$aes(yintercept = p99), color = "red", linetype = "dashed", show.legend = FALSE) +
-      ggplot2$geom_hline(yintercept = 1000, color = "darkgreen", linetype = "dashed", show.legend = FALSE) +
-      ggplot2$geom_hline(yintercept = 5000, color = "orange", linetype = "dashed", show.legend = FALSE) +
-      ggplot2$annotate("text", x = as.Date("2021-01-01"), y = 1000, label = "1000",
-                       color = "darkgreen", hjust = 0, vjust = -0.5) +
-      ggplot2$annotate("text", x = as.Date("2022-01-01"), y = 5000, label = "5000",
-                       color = "orange", hjust = 0, vjust = -0.5) +
-      ggplot2$geom_text(ggplot2$aes(x = as.Date("2020-01-01"), y = p99, label = "p99"),
-                        color = "red", hjust = 0, vjust = -0.5) +
-      ggplot2$labs(
-        title = paste("Weekly Increase in Cholera Cases:", .x),
-        x = "Date",
-        y = "Weekly Increase",
-        caption = "red dots show alerts for method 1
-        orange dots show alerts for method 2 \nblue dots show an alert for method 3"
-      ) +
-      gghdx$gghdx()
-  })
-})
-```
+# Final proposal
 
-## Final proposal
-    - Watch alert: highest value in the last 12 months
-    - Warning alert: 99th percentile
+Based on the comparative analysis of the different trigger approaches, the following two-tier alert system is proposed:
+
+ - *Watch Alert:* Triggered when the current weekly increase is the highest observed in the previous 12 months. This signal is designed to detect emerging peaks and early acceleration in transmission.
+
+ - *Warning Alert:* Triggered when the weekly increase exceeds the historical 99th percentile. This signal identifies extreme surges that are statistically rare and likely to represent significant outbreak escalation.
+
+Together, these thresholds balance early detection (Watch) with identification of severe, high-impact events (Warning), while limiting unnecessary repeat alerts.
+
 ```{r final-proposal, echo=FALSE}
 p99_heat <- df_1 |>
   dplyr$filter(alert_level == "p99") |>
@@ -852,7 +906,7 @@ ggplot2$ggplot(heat_df, ggplot2$aes(x = year, y = iso3, fill = num_alerts)) +
     color = "darkgreen",
     linewidth = 0.55
   ) +
-  ggplot2$geom_text(ggplot2$aes(label = num_alerts), color = "black", size = 3) +
+  ggplot2$geom_text(ggplot2$aes(label = num_alerts), color = "black", size = 7) +
   ggplot2$facet_wrap(~ method) +
   ggplot2$scale_fill_gradient(low = "white", high = "red", limits = c(0, 10),
                               breaks = function(x) x[x %% 1 == 0],
@@ -865,10 +919,21 @@ ggplot2$ggplot(heat_df, ggplot2$aes(x = year, y = iso3, fill = num_alerts)) +
     y = "Country",
     fill = "Number of Alerts",
     caption = "Green borders = CERF allocation years"
-  )
+  ) +
+  ggplot2$theme(
+    plot.title   = ggplot2$element_text(size = 36, face = "bold"),
+    axis.title   = ggplot2$element_text(size = 28),
+    axis.text    = ggplot2$element_text(size = 26),
+    legend.title = ggplot2$element_text(size = 28),
+    legend.text  = ggplot2$element_text(size = 26),
+    strip.text   = ggplot2$element_text(size = 30),
+    plot.caption = ggplot2$element_text(size = 22, face = "italic", hjust = 1)) +
+  gghdx$gghdx()
 ```
 
-#### Plotting for a specific country
+## Country-Level Alert Timelines
+
+These plots show weekly cholera case increases for selected countries. Watch and Warning alerts are marked directly on the timeline, along with CERF allocation dates.
 
 ```{r specific-country-plots, echo=FALSE}
 
@@ -891,7 +956,7 @@ purrr$walk(iso3_to_plot, ~ {
                        color = "darkblue", hjust = 0, vjust = -0.5) +
       ggplot2$geom_text(ggplot2$aes(x = as.Date("2020-01-01"), y = p99, label = "99th percentile"),
                         color = "red", hjust = 0, vjust = -0.5) +
-      ggplot2$scale_x_date(date_breaks = "6 months", date_labels = "%b %Y") +
+      ggplot2$scale_x_date(date_breaks = "6 months", date_labels = "%b '%y") +
       ggplot2$labs(
         title = paste("Weekly Cholera Case Increase –", .x),
         x = "Date",
@@ -902,20 +967,23 @@ purrr$walk(iso3_to_plot, ~ {
         ● Green line: CERF allocation date
         ● Dashed lines: 500 cases & 99th percentile thresholds"
       ) +
-      gghdx$gghdx() +
       ggplot2$theme(
-        plot.title = ggplot2$element_text(face = "bold", size = 14),
-        axis.title = ggplot2$element_text(size = 11),
-        axis.text = ggplot2$element_text(size = 10),
-        plot.caption = ggplot2$element_text(size = 9, hjust = 0),
-        panel.grid.minor = ggplot2$element_blank()
-      )
+        plot.title   = ggplot2$element_text(size = 30, face = "bold"),
+        axis.title   = ggplot2$element_text(size = 20),
+        axis.text    = ggplot2$element_text(size = 20),
+        legend.title = ggplot2$element_text(size = 20),
+        legend.text  = ggplot2$element_text(size = 18),
+        strip.text   = ggplot2$element_text(size = 30),
+        plot.caption = ggplot2$element_text(size = 16, face = "italic", hjust = 1)) +
+      gghdx$gghdx()
   })
 })
 ```
 
 
-#### Plots with CFR
+## Country-Level Timelines with CFR
+
+These plots display weekly cholera case increases for selected countries, with Watch and Warning alerts marked on the timeline alongside CERF allocation dates. The case fatality rate (CFR) is overlaid as a secondary axis to show changes in severity over time relative to case trends.
 
 ```{r specific-country-plots-cfr, echo=FALSE}
 purrr$walk(iso3_to_plot, ~ {
@@ -939,7 +1007,7 @@ purrr$walk(iso3_to_plot, ~ {
         name = "Weekly Increase in Cases",
         sec.axis = ggplot2$sec_axis(~ . / scale_factor, name = "CFR (%)")
       ) +
-      ggplot2$scale_x_date(date_breaks = "6 months", date_labels = "%b %Y") +
+      ggplot2$scale_x_date(date_breaks = "6 months", date_labels = "%b '%y") +
       ggplot2$labs(
         title = paste("Weekly Cholera Case Increase –", .x),
         x = "Date",
@@ -950,32 +1018,15 @@ purrr$walk(iso3_to_plot, ~ {
         ● Green line: CERF allocation date
         ● Maroon dashed line: CFR"
       ) +
-      gghdx$gghdx() +
       ggplot2$theme(
-        plot.title = ggplot2$element_text(face = "bold", size = 14),
-        axis.title = ggplot2$element_text(size = 11),
-        axis.text = ggplot2$element_text(size = 10),
-        plot.caption = ggplot2$element_text(size = 9, hjust = 0),
-        panel.grid.minor = ggplot2$element_blank()
-      )
+        plot.title   = ggplot2$element_text(size = 30, face = "bold"),
+        axis.title   = ggplot2$element_text(size = 20),
+        axis.text    = ggplot2$element_text(size = 20),
+        legend.title = ggplot2$element_text(size = 20),
+        legend.text  = ggplot2$element_text(size = 18),
+        strip.text   = ggplot2$element_text(size = 30),
+        plot.caption = ggplot2$element_text(size = 16, face = "italic", hjust = 1)) +
+      gghdx$gghdx()
   })
 })
 ```
-
-```{r save-csv, echo=FALSE, warning=FALSE, message=FALSE}
-last_watch <- df_3 |>
-  dplyr$group_by(iso3) |>
-  dplyr$summarise(last_watch_alert = max(date, na.rm = TRUE), .groups = "drop")
-
-last_warning <- df_1 |>
-  dplyr$filter(alert_level == "p99") |>
-  dplyr$group_by(iso3) |>
-  dplyr$summarise(last_warning_alert = max(date, na.rm = TRUE), .groups = "drop")
-
-last_alerts <- dplyr$full_join(last_watch, last_warning, by = "iso3")
-
-if (!dir.exists("monitoring")) dir.create("monitoring")
-#readr$write_csv(last_alerts, file = "monitoring/last_alerts.csv")
-
-```
-
