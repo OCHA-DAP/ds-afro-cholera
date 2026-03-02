@@ -22,7 +22,8 @@ box::use(
   countrycode,
   AzureStor,
   glue,
-  scales
+  scales,
+  httr2,
 )
 box::use(src/location_codes)
 
