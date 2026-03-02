@@ -1,3 +1,8 @@
+img_file_to_datauri <- function(path) {
+  b64 <- base64enc::base64encode(path)
+  paste0("data:image/png;base64,", b64)
+}
+
 send_email <- function(){
   all_alerts <- c(
     if (length(iso3_watch_alerts) > 0) paste0("watch_alert_", iso3_watch_alerts) else character(0),
@@ -12,25 +17,25 @@ send_email <- function(){
   watch_blocks <- purrr$map2_chr(
     # countrycode$countrycode(plot_countries[alert_types == "watch"], origin = "iso3c", destination = "un.name.en"),
     "",
-    plot_cids[alert_types == "watch"],
-    ~ glue$glue("<h3>{.x}</h3>\n<img src=\"cid:{.y}\" width=\"100%\"/>")
+    plot_paths[alert_types == "watch"],
+    ~ glue$glue("<h3>{.x}</h3>\n<img src=\"{img_file_to_datauri(.y)}\" width=\"100%\"/>")
   )
 
   # Warning section
   warning_blocks <- purrr$map2_chr(
     # countrycode$countrycode(plot_countries[alert_types == "warning"], origin = "iso3c", destination = "un.name.en"),
     "",
-    plot_cids[alert_types == "warning"],
-    ~ glue$glue("<h3>{.x}</h3>\n<img src=\"cid:{.y}\" width=\"100%\"/>")
+    plot_paths[alert_types == "warning"],
+    ~ glue$glue("<h3>{.x}</h3>\n<img src=\"{img_file_to_datauri(.y)}\" width=\"100%\"/>")
   )
 
   # Combine only non-empty sections
   section_parts <- c()
   if (length(watch_blocks) > 0) {
-    section_parts <- c(section_parts, "<h3><strong>Watch Alerts</strong></h3> <p>Watch Alerts signal the highest weekly reported new cases in the past 12 months, with at least 500 new cases.</p>", paste(watch_blocks, collapse = "\n"))
+    section_parts <- c(section_parts, "<h3><strong>Watch Alerts</strong></h3> <p>Watch Alerts are triggered when a country reports its highest weekly case count in the past 12 months, with at least 500 new cases recorded.</p>", paste(watch_blocks, collapse = "\n"))
   }
   if (length(warning_blocks) > 0) {
-    section_parts <- c(section_parts, "<h3><strong>Warning Alerts</strong></h3> <p>Warning Alerts indicate an exceptionally high weekly reported new cases, surpassing the historical 99th percentile and exceeding 500 new cases.</p>", paste(warning_blocks, collapse = "\n"))
+    section_parts <- c(section_parts, "<h3><strong>Warning Alerts</strong></h3> <p>Warning Alerts are issued when a country reports more than 500 new cases in a week and the total exceeds the historical 99th percentile, signalling an unusually severe increase in reported cases.</p>", paste(warning_blocks, collapse = "\n"))
   }
 
   plot_section_html <- paste(section_parts, collapse = "\n<hr>\n")
@@ -76,36 +81,66 @@ send_email <- function(){
   info_rendered <- whisker$whisker.render(info_template, template_vars)
   base_path <- "monitoring/templates/base.html"
   base_template <- paste(readLines(base_path), collapse = "\n")
-  final_html <- whisker$whisker.render(base_template, list(content = info_rendered))
+  #final_html <- whisker$whisker.render(base_template, list(content = info_rendered))
+  final_html <- info_rendered
 
   # --- Getting the Distribution List ---
-  source("monitoring/distribution_list.R")
-  distribution_list <- get_distribution_list(test_list = TRUE)
-  to_list <- distribution_list |> dplyr$filter(info == "to") |> dplyr$pull(email)
-  cc_list <- distribution_list |> dplyr$filter(info == "cc") |> dplyr$pull(email)
+  #source("monitoring/distribution_list.R")
+  #distribution_list <- get_distribution_list(test_list = TRUE)
+  #to_list <- distribution_list |> dplyr$filter(info == "to") |> dplyr$pull(email)
+  #cc_list <- distribution_list |> dplyr$filter(info == "cc") |> dplyr$pull(email)
 
   # --- Compose email ---
-  email <- emayili$envelope() |>
-    emayili$from(sprintf('OCHA Centre for Humanitarian Data <%s>', Sys.getenv("DSCI_AWS_EMAIL_ADDRESS"))) |>
-    #emayili$to("pauline.ndirangu@un.org") |>
-    emayili$to(to_list) |>
-    emayili$cc(cc_list) |>
+  #email <- emayili$envelope() |>
+  #  emayili$from(sprintf('OCHA Centre for Humanitarian Data <%s>', Sys.getenv("DSCI_AWS_EMAIL_ADDRESS"))) |>
+  #  emayili$to("pauline.ndirangu@un.org") |>
+    #emayili$to(to_list) |>
+    #emayili$cc(cc_list) |>
     #emayili$subject(paste0("🚨Global Cholera Monitoring: New Alert (", format(Sys.Date(), "%d %B %Y"), ")")) |>
-    emayili$subject("Cholera Monitoring: WHO AFRO region") |>
-    emayili$html(final_html)
-  for (i in seq_along(plot_paths)) {
-    email <- email |>
-      emayili$attachment(path = plot_paths[i], cid = plot_cids[i])
-  }
-  email <- email |>
-    emayili$attachment(path = "monitoring/static/ocha_logo_wide.png", cid = "ocha_logo_cid")
+  #  emayili$subject("Cholera Monitoring: WHO AFRO region") |>
+  #  emayili$html(final_html)
+  #for (i in seq_along(plot_paths)) {
+  #  email <- email |>
+  #    emayili$attachment(path = plot_paths[i], cid = plot_cids[i])
+  #}
+  #email <- email |>
+  #  emayili$attachment(path = "monitoring/static/ocha_logo_wide.png", cid = "ocha_logo_cid")
 
   # --- Send email ---
-  smtp <- emayili$server(
-    host = Sys.getenv("DSCI_AWS_EMAIL_HOST"),
-    port = Sys.getenv("DSCI_AWS_EMAIL_PORT"),
-    username = Sys.getenv("DSCI_AWS_EMAIL_USERNAME"),
-    password = Sys.getenv("DSCI_AWS_EMAIL_PASSWORD")
-  )
-  smtp(email)
+  #smtp <- emayili$server(
+  #  host = Sys.getenv("DSCI_AWS_EMAIL_HOST"),
+  #  port = Sys.getenv("DSCI_AWS_EMAIL_PORT"),
+  #  username = Sys.getenv("DSCI_AWS_EMAIL_USERNAME"),
+  #  password = Sys.getenv("DSCI_AWS_EMAIL_PASSWORD")
+  #)
+  #smtp(email)
+  LISTMONK_URL <- Sys.getenv("DSCI_LISTMONK_URL")
+  API_UID      <- Sys.getenv("DSCI_LISTMONK_API_UID")
+  API_KEY      <- Sys.getenv("DSCI_LISTMONK_API_KEY")
+
+  # Create campaign
+  create_resp <- httr2$request(LISTMONK_URL) |>
+    httr2$req_url_path_append("api", "campaigns") |>
+    httr2$req_auth_basic(API_UID, API_KEY) |>
+    httr2$req_method("POST") |>
+    httr2$req_body_json(list(
+      name         = "Cholera Monitoring: WHO AFRO region",
+      subject      = "Cholera Monitoring: WHO AFRO region",
+      lists        = list(18),
+      template_id  = 8,
+      content_type = "richtext",
+      type         = "regular",
+      body         = final_html
+    ), auto_unbox = TRUE, digits = NA) |>
+    httr2$req_perform()
+
+  campaign_id <- httr2$resp_body_json(create_resp)$data$id
+
+  # Run campaign
+  httr2$request(LISTMONK_URL) |>
+    httr2$req_url_path_append("api", "campaigns", campaign_id, "status") |>
+    httr2$req_auth_basic(API_UID, API_KEY) |>
+    httr2$req_method("PUT") |>
+    httr2$req_body_json(list(status = "running"), auto_unbox = TRUE) |>
+    httr2$req_perform()
 }
