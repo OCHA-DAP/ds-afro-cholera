@@ -55,7 +55,7 @@ jobs:
           }
           pkgs <- c("box", "readr", "dplyr", "purrr", "lubridate", "ggplot2", "ggtext", "scales", "janitor", "glue",
                     "stringr", "zoo", "gt", "gghdx", "whisker", "emayili", "countrycode", "AzureStor",
-                    "arrow", "logger", "memoise", "jsonlite", "sf", "rlang". "httr2")
+                    "arrow", "logger", "memoise", "jsonlite", "sf", "rlang", "httr2")
           lapply(pkgs, install_if_missing)'
         shell: bash
 
